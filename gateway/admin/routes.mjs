@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import express from 'express';
 
@@ -10,7 +11,7 @@ import { removeRunFile } from '../proc/run-files.mjs';
 import { MIN_PASSWORD_LENGTH, USERNAME_PATTERN } from '../store/accounts.mjs';
 import { WorkspaceRuleError, prepareWorkspaceRoot } from './workspace-rules.mjs';
 
-const PUBLIC_DIR = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'public');
+const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
 export function createAdminRouter(ctx) {
   const router = express.Router();

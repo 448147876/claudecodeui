@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import express from 'express';
 
@@ -7,7 +8,7 @@ import { wrap } from '../http-utils.mjs';
 import { MIN_PASSWORD_LENGTH, USERNAME_PATTERN, burnPasswordCheck } from '../store/accounts.mjs';
 import { clearSessionCookie, clientIp, currentAccount, safeNext, setSessionCookie } from './session.mjs';
 
-const PUBLIC_DIR = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'public');
+const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
 function sendPage(res, name) {
   res.setHeader('Cache-Control', 'no-store');
