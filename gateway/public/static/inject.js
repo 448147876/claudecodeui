@@ -85,16 +85,18 @@
   else document.addEventListener('DOMContentLoaded', mountMenu);
 
   // 4. Usage gate (mydocs/08 3.3): while this member's workspace uses too large
-  //    a share of recent Claude usage, hide the composer's send, queue and
-  //    schedule buttons and swallow the Enter that would send. UI only; the
-  //    selectors are upstream's composer markup (PromptInput.tsx, lucide icons).
+  //    a share of recent Claude usage, hide the composer's send button, the
+  //    send menu shown while a turn runs (queue, steer, side question) and the
+  //    schedule button, and swallow the Enter that would send or ask a side
+  //    question. UI only; the selectors are upstream's composer markup
+  //    (PromptInput.tsx, ComposerSendMenu.tsx, lucide icons).
   if (gw.role === 'member' && typeof fetch === 'function') {
     var root = document.documentElement;
     var COMPOSER = 'form[data-slot="prompt-input"]';
     var gateStyle = document.createElement('style');
     gateStyle.textContent = [
       '.gw-usage-blocked ' + COMPOSER + ' button[type="submit"],',
-      '.gw-usage-blocked ' + COMPOSER + ' button:has(svg.lucide-arrow-up),',
+      '.gw-usage-blocked ' + COMPOSER + ' button[aria-haspopup="menu"]:has(svg.lucide-chevron-up),',
       '.gw-usage-blocked ' + COMPOSER + ' button:has(svg.lucide-clock){display:none!important}',
       '.gw-usage-blocked ' + COMPOSER + '::before{content:var(--gw-usage-message);display:block;padding:6px 12px;font-size:12px;line-height:1.5;color:#9a6700;background:rgba(212,167,44,.15);border-bottom:1px solid rgba(212,167,44,.4)}',
     ].join('');
@@ -117,6 +119,9 @@
     document.addEventListener('visibilitychange', checkUsage);
 
     // Mirrors upstream's Enter handling (useChatComposerState handleKeyDown).
+    var onSoftKeyboard = function () {
+      return typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    };
     var sendsWithCtrlEnter = function () {
       try {
         var value = JSON.parse(storage.getItem('user-preferences') || '{}').uiPreferences.sendByCtrlEnter;
@@ -129,7 +134,11 @@
       if (!blocked || event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
       if (!event.target || !event.target.matches || !event.target.matches(COMPOSER + ' textarea')) return;
       var modifier = event.ctrlKey || event.metaKey;
-      var sends = (modifier && !event.shiftKey) || (!modifier && !event.shiftKey && !sendsWithCtrlEnter());
+      // Alt+Enter asks a side question in any send-key mode.
+      var asksSideQuestion = event.altKey && !event.shiftKey && !modifier;
+      var sends = asksSideQuestion
+        || (modifier && !event.shiftKey)
+        || (!modifier && !event.shiftKey && !sendsWithCtrlEnter() && !onSoftKeyboard());
       if (!sends) return;
       event.preventDefault();
       event.stopPropagation();
@@ -152,5 +161,15 @@
     } catch {
       // Storage unavailable; upstream falls back to the chat tab itself.
     }
+  }
+
+  // 6. Provider CLI updates (Settings > Agents > Account) replace the CLI every
+  //    account shares, so the gateway refuses them for members. Hide the
+  //    button too; the installed version stays visible. The row's only button
+  //    is the updater (ProviderCliVersion.tsx).
+  if (gw.role === 'member') {
+    var cliStyle = document.createElement('style');
+    cliStyle.textContent = '[data-testid="provider-cli-version"] button{display:none!important}';
+    document.head.appendChild(cliStyle);
   }
 })();

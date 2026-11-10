@@ -77,4 +77,18 @@ export const injectScenarios = [
     assert.equal(admin.window.localStorage.getItem('activeTab'), 'plugin:agent-monitor');
     assert.ok(![...admin.window.document.querySelectorAll('style')].some((style) => style.textContent.includes('border-dashed')), 'admin page has no hiding rule');
   }],
+
+  ['POL-08b', '提供方 CLI：普通账号隐藏更新按钮、仍显示版本，管理员不变（jsdom）', async (ctx) => {
+    const row = '<div data-testid="provider-cli-version"><span id="version">Installed 1.0.0</span><button id="update">Update</button></div><button id="other">Other</button>';
+    const rule = (window) => [...window.document.querySelectorAll('style')].map((style) => style.textContent).find((text) => text.includes('provider-cli-version'));
+    const member = await runInject(ctx, { account: 'projA', role: 'member', token: 't' }, { 'gw-account': 'projA' });
+    const memberRule = rule(member.window);
+    assert.ok(memberRule, 'member page gets the hiding rule');
+    const selector = memberRule.slice(0, memberRule.indexOf('{'));
+    member.window.document.body.innerHTML = row;
+    const { document } = member.window;
+    assert.deepEqual(['update', 'other', 'version'].map((id) => document.getElementById(id).matches(selector)), [true, false, false], 'only the updater is hidden');
+    const admin = await runInject(ctx, { account: 'admin', role: 'admin', token: 't' }, { 'gw-account': 'admin' });
+    assert.equal(rule(admin.window), undefined, 'admin page has no hiding rule');
+  }],
 ];

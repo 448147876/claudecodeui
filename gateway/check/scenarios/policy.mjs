@@ -181,4 +181,20 @@ export const policyScenarios = [
     }
     assert.match(fs.readFileSync(path.join(APP_ROOT, 'src', 'modules', 'project-workspace', 'hooks', 'useProjectsState.ts'), 'utf8'), /localStorage\.getItem\('activeTab'\)/, 'persisted tab key');
   }],
+
+  ['POL-08', '普通账号不能更新提供方 CLI，依赖的上游界面结构仍然存在（变化时需同步修改 inject.js 第 6 段）', async () => {
+    // An update that got through would replace the shared CLI, so this is
+    // checked on the policy function itself, like the system update in POL-02.
+    for (const url of ['/api/providers/claude/cli/update', '/api/providers/codex/cli/update', '/API/Providers/OpenCode/CLI/Update/', '//api//providers//claude//cli//update', '/api/providers/claude/cli/%75pdate', '/api/providers/claude/cli/update?x=1']) {
+      const denied = checkMemberRequest({ method: 'POST', url }, null);
+      assert.equal(denied?.status, 403, `POST ${url} must be refused`);
+      assert.equal(denied.body.error.code, 'GATEWAY_MEMBER_FORBIDDEN');
+    }
+    assert.equal(checkMemberRequest({ method: 'GET', url: '/api/providers/claude/cli' }, null), null, 'the installed version stays readable');
+    const routes = fs.readFileSync(path.join(APP_ROOT, 'server', 'modules', 'providers', 'provider.routes.ts'), 'utf8');
+    assert.match(routes, /router\.post\(\s*'\/:provider\/cli\/update'/, 'upstream update route unchanged');
+    const row = fs.readFileSync(path.join(APP_ROOT, 'src', 'modules', 'settings', 'tabs', 'agents-settings', 'sections', 'content', 'ProviderCliVersion.tsx'), 'utf8');
+    assert.match(row, /data-testid="provider-cli-version"/, 'CLI row root keeps its test id');
+    assert.equal((row.match(/<Button\b/g) ?? []).length, 1, 'the updater is the row\'s only button');
+  }],
 ];

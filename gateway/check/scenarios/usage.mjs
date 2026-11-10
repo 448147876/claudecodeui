@@ -58,7 +58,7 @@ export const usageUnitScenarios = [
     assert.deepEqual(normalizeSettings({ limitPercent: 500, windowHours: 'x', baselineUsd: -1 }), { enabled: true, limitPercent: 100, windowHours: 5, baselineUsd: 0 });
   }],
 
-  ['USE-02', '用量控制：超限时注入脚本标记页面，只拦会发送的回车（jsdom）', async (ctx) => {
+  ['USE-02', '用量控制：超限时注入脚本标记页面，只拦会发送或提问的回车（jsdom）', async (ctx) => {
     let JSDOM;
     try {
       ({ JSDOM } = await import('jsdom'));
@@ -67,7 +67,7 @@ export const usageUnitScenarios = [
     }
     // inject.js polls the gate with setInterval; open windows keep the check process alive.
     const doms = [];
-    const run = async (role, preferences) => {
+    const run = async (role, preferences, { coarsePointer = false } = {}) => {
       const dom = new JSDOM('<!doctype html><html><head></head><body><form data-slot="prompt-input"><textarea data-slot="prompt-input-textarea"></textarea></form></body></html>', { url: 'http://gateway.test/', runScripts: 'outside-only', pretendToBeVisual: true });
       doms.push(dom);
       const requests = [];
@@ -78,6 +78,8 @@ export const usageUnitScenarios = [
       // Same account as before, so inject.js keeps the stored preferences.
       dom.window.localStorage.setItem('gw-account', 'projA');
       if (preferences) dom.window.localStorage.setItem('user-preferences', JSON.stringify({ uiPreferences: preferences }));
+      // jsdom has no matchMedia; a phone or tablet reports a coarse pointer.
+      if (coarsePointer) dom.window.matchMedia = (query) => ({ matches: query === '(pointer: coarse)' });
       dom.window.__GW__ = { account: 'projA', role, token: 't' };
       dom.window.eval(INJECT);
       await new Promise((resolve) => setTimeout(resolve, 20));
@@ -97,9 +99,29 @@ export const usageUnitScenarios = [
       assert.equal(member.press({ shiftKey: true }), false, 'Shift+Enter is a newline');
       assert.equal(member.press({ isComposing: true }), false, 'IME confirmation passes');
 
+      assert.equal(member.press({ altKey: true }), true, 'Alt+Enter asks a side question: swallowed');
+
       const ctrlEnter = await run('member', { sendByCtrlEnter: true });
       assert.equal(ctrlEnter.press({}), false, 'plain Enter is a newline in Ctrl+Enter mode');
       assert.equal(ctrlEnter.press({ ctrlKey: true }), true);
+      assert.equal(ctrlEnter.press({ altKey: true }), true, 'Alt+Enter asks a side question in Ctrl+Enter mode too');
+
+      const phone = await run('member', null, { coarsePointer: true });
+      assert.equal(phone.press({}), false, 'plain Enter is a newline on a soft keyboard');
+      assert.equal(phone.press({ ctrlKey: true }), true);
+
+      // The send menu trigger and the schedule button are hidden; other composer buttons are not.
+      const { document } = member.dom.window;
+      const rule = [...document.querySelectorAll('style')].map((style) => style.textContent).find((text) => text.includes('gw-usage-blocked'));
+      const hiddenSelector = rule.slice(0, rule.indexOf('{display:none'));
+      document.querySelector('form').insertAdjacentHTML('beforeend', [
+        '<button id="send-menu" type="button" aria-haspopup="menu"><svg class="lucide lucide-chevron-up"></svg></button>',
+        '<button id="schedule" type="button" aria-haspopup="dialog"><svg class="lucide lucide-clock"></svg></button>',
+        '<button id="send" type="submit"><svg class="lucide lucide-send-horizontal"></svg></button>',
+        '<button id="model" type="button" aria-haspopup="menu"><svg class="lucide lucide-chevron-down"></svg></button>',
+        '<button id="stop" type="button"><svg class="lucide lucide-square"></svg></button>',
+      ].join(''));
+      assert.deepEqual(['send-menu', 'schedule', 'send', 'model', 'stop'].map((id) => document.getElementById(id).matches(hiddenSelector)), [true, true, true, false, false]);
 
       const admin = await run('admin');
       assert.deepEqual(admin.requests, [], 'admin is never gated');
@@ -113,13 +135,18 @@ export const usageUnitScenarios = [
     const promptInput = readUpstream('src/modules/chat/composer/PromptInput.tsx');
     assert.match(promptInput, /data-slot="prompt-input"/, 'composer form marker');
     assert.match(promptInput, /type=\{isActive \? 'button' : 'submit'\}/, 'send button is type=submit only while idle (stop stays visible)');
-    assert.match(readUpstream('src/modules/chat/composer/ChatComposer.tsx'), /canQueueDraft \? \(\s*<ArrowUpIcon/, 'queue button shows the arrow-up icon');
+    const sendMenu = readUpstream('src/modules/chat/composer/ComposerSendMenu.tsx');
+    assert.match(sendMenu, /aria-haspopup="menu"[\s\S]*?<ChevronUpIcon/, 'send menu trigger is a menu button with the chevron-up icon');
+    assert.match(sendMenu, /select\('queue'\)[\s\S]*select\('steer'\)[\s\S]*select\('sideQuestion'\)/, 'queue, steer and side question live in the send menu');
+    assert.match(readUpstream('src/modules/chat/composer/ChatComposer.tsx'), /<ComposerSendMenu\b/, 'composer renders the send menu inside the prompt input');
     assert.match(readUpstream('src/modules/chat/composer/ScheduleMessagePopover.tsx'), /<Clock /, 'schedule button shows the clock icon');
     assert.match(readUpstream('src/shared/userSettings.ts'), /MIRROR_STORAGE_KEY = 'user-preferences'/, 'preference mirror key');
     assert.match(readUpstream('src/shared/uiPreferences.ts'), /readUserPreference<.*>\('uiPreferences'/, 'send-key preference location');
     const composerState = readUpstream('src/modules/chat/hooks/useChatComposerState.ts');
+    assert.match(composerState, /event\.altKey && !event\.shiftKey && !event\.ctrlKey && !event\.metaKey\)\s*\{\s*event\.preventDefault\(\);\s*askSideQuestionAndClear/, 'Alt+Enter side question unchanged');
     assert.match(composerState, /\(event\.ctrlKey \|\| event\.metaKey\) && !event\.shiftKey/, 'Enter handling unchanged');
-    assert.match(composerState, /!event\.shiftKey && !event\.ctrlKey && !event\.metaKey && !sendByCtrlEnter/, 'Enter handling unchanged');
+    assert.match(composerState, /!event\.shiftKey\s*&& !event\.ctrlKey\s*&& !event\.metaKey\s*&& !sendByCtrlEnter[\s\S]{0,400}?&& !isSoftKeyboardEnvironment\(\)/, 'Enter handling unchanged');
+    assert.match(composerState, /matchMedia\('\(pointer: coarse\)'\)/, 'soft keyboard detection unchanged');
   }],
 ];
 

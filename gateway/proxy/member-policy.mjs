@@ -14,6 +14,7 @@ const BLOCKED = [
   ['POST', '^/api/plugins/[^/]+/update$', '插件（~/.claude-code-ui）'],
   ['DELETE', '^/api/plugins/[^/]+$', '插件（~/.claude-code-ui）'],
   ['POST', '^/api/system/update$', '系统更新（共用的安装目录）'],
+  ['POST', `^/api/providers/${PROVIDER}/cli/update$`, '提供方 CLI 更新（全局安装，所有账号共用）'],
   ['PUT', '^/api/browser-use/settings$', 'browser-use 设置（~/.cloudcli/browser-use）'],
   ['POST', '^/api/browser-use/runtime/install$', 'browser-use 运行时（~/.cloudcli/browser-use）'],
   ['POST', '^/api/user/git-config$', '全局 git 配置（~/.gitconfig）'],

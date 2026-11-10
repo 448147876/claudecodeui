@@ -672,6 +672,16 @@ Feature: 普通账号不能通过界面或 API 修改所有账号共用的配置
   Scenario: POL-07 名单完整，依赖的上游界面结构仍然存在 [自动] 2026-11-10
     Then 名单为 agent-monitor、session-manager、task-queue、token-cost-calculator
     And 推荐卡片外层仍是 border-dashed 的 div 并链接 recommendation.repoUrl，名单中的仓库地址仍在推荐列表中
+
+  Scenario: POL-08 普通账号不能更新提供方 CLI [自动] 2026-11-10
+    When projA 请求 POST /api/providers/<provider>/cli/update（含大小写、斜杠、编码写法；只检查拦截函数，不真的发出）
+    Then 返回 403
+    And GET /api/providers/claude/cli（查看版本）不受影响
+    And 上游的更新路由仍在，CLI 版本行仍带 data-testid="provider-cli-version"，且更新按钮是其中唯一的按钮
+
+  Scenario: POL-08b 普通账号页面隐藏 CLI 更新按钮 [自动] 2026-11-10
+    When projA 打开页面（jsdom 执行注入脚本）
+    Then CLI 版本行里的更新按钮被隐藏，版本文字和页面其他按钮不受影响；admin 页面没有隐藏规则
 ```
 
 ---
@@ -775,5 +785,6 @@ Feature: 通过文件名、仓库配置、克隆地址、共用临时目录间�
   - **WS-05**：`-w-projA-tmp` 一行属于已知限制 T-4，脚本不对它做断言；
   - **API-10**：上游只有 Skills 的列表接口接受 `workspacePath`，新增、删除只作用于用户级目录，因此只检查列表；
 - 仅管理员可见的插件（2026-11-10，`gateway/check/scenarios/policy.mjs`、`inject.mjs`，见 08 第 3.4 节）：POL-06 列表过滤与接口、WebSocket 拦截；POL-06b 推荐卡片隐藏规则（jsdom）；POL-07 名单与上游界面结构。卡片隐藏依赖 CSS `:has()`，需在真实浏览器里手工确认一次。
-- 用量控制（2026-11-10，`gateway/check/scenarios/usage.mjs`，见 08 第 3.3 节）：USE-01 计价、去重、增量读取、占比算法；USE-02 注入脚本标记页面并只拦会发送的回车（jsdom）；USE-03 上游界面结构仍在；USE-04 设置只有管理员可见可改。按钮隐藏依赖 CSS `:has()`，需在真实浏览器里手工确认一次。
+- 提供方 CLI 更新（2026-11-10，上游 v1.37.6 新增，`policy.mjs`、`inject.mjs`）：POL-08 拦截函数与上游界面结构；POL-08b 更新按钮隐藏规则（jsdom）。GLB-07 同时记录该接口是否被拦截。
+- 用量控制（2026-11-10，`gateway/check/scenarios/usage.mjs`，见 08 第 3.3 节）：USE-01 计价、去重、增量读取、占比算法；USE-02 注入脚本标记页面，只拦会发送的回车和 Alt+Enter，软键盘回车照常换行，隐藏发送菜单与定时按钮而不影响其他按钮（jsdom，2026-11-10 随上游 v1.37.8 补充）；USE-03 上游界面结构仍在；USE-04 设置只有管理员可见可改。按钮隐藏依赖 CSS `:has()`，需在真实浏览器里手工确认一次。
 - 仍需手工验证（需要真实浏览器或真实的 Claude 登录）：WS-04、WS-06、SES-09、PROC-06、PROC-09、CL-01。

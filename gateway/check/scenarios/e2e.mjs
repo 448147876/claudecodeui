@@ -343,5 +343,7 @@ export const globalProbeScenarios = [
     // Not requested for real: an update that got through would modify the install.
     const update = checkMemberRequest({ method: 'POST', url: '/api/system/update' }, null);
     ctx.findings.push(['GLB-07', '系统更新', update?.status === 403 ? '被拒绝（403，方案 B）' : '未拦截', '仅管理员可改']);
+    const cliUpdate = checkMemberRequest({ method: 'POST', url: '/api/providers/claude/cli/update' }, null);
+    ctx.findings.push(['GLB-07', '提供方 CLI 更新（全局安装）', cliUpdate?.status === 403 ? '被拒绝（403，方案 B）' : '未拦截', '仅管理员可改']);
   }],
 ];
