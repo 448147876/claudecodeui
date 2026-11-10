@@ -79,7 +79,7 @@ const REVIEWED_HOME_FILES = [
   'server/modules/projects/services/project-delete.service.ts',
   'server/modules/providers/list/claude/claude-auth.provider.ts',
   'server/modules/providers/list/claude/claude-mcp.provider.ts',
-  'server/modules/providers/list/claude/claude-runtime.provider.js',
+  'server/modules/providers/list/claude/claude-runtime.provider.ts',
   'server/modules/providers/list/claude/claude-session-synchronizer.provider.ts',
   'server/modules/providers/list/claude/claude-skills.provider.ts',
   'server/modules/providers/list/codex/codex-auth.provider.ts',
@@ -168,9 +168,20 @@ export const staticScenarios = [
       ctx.skip('不是 git 仓库');
     }
     if (!changed.length) ctx.skip('工作区与基线相同（已提交时用 CLOUDCLI_MULTI_UPSTREAM_BASE 指定上游基线）');
-    const doc = fs.readFileSync(path.join(APP_ROOT, 'mydocs', '04-上游文件改动清单.md'), 'utf8').split('## 2.')[0];
+    const rows = fs.readFileSync(path.join(APP_ROOT, 'mydocs', '04-上游文件改动清单.md'), 'utf8').split('## 2.')[0].split('\n').filter((line) => line.startsWith('|'));
+    // A backticked cell entry names a file, or a set of them with * (one path
+    // segment) and {a,b} (alternatives), as in `locales/*/{auth,common}.json`.
+    const names = (pattern, file) => pattern === file || (/[*{]/.test(pattern) && new RegExp(`^${pattern
+      .replace(/[.+?^$()|[\]\\]/g, '\\$&')
+      .replace(/\*/g, '[^/]*')
+      .replace(/\{([^}]*)\}/g, (_, list) => `(?:${list.split(',').join('|')})`)}$`).test(file));
     for (const file of changed) {
-      assert.ok(doc.includes(`\`${file}\``), `${file} 不在 04 清单第 1 节中`);
+      const listed = rows.filter((row) => [...row.matchAll(/`([^`]+)`/g)].some((match) => names(match[1], file)));
+      assert.ok(listed.length, `${file} 不在 04 清单第 1 节中`);
+      // Rows marked 与隔离无关 are product changes (UI, project cleanup,
+      // cherry-picked upstream fixes) that guard nothing, so need no import.
+      // Every row naming the file must say so: one isolation row keeps the check.
+      if (listed.every((row) => row.includes('与隔离无关'))) continue;
       if (file.startsWith('server/') && !file.includes('/tests/') && file !== 'server/shared/isolation.ts') {
         assert.match(fs.readFileSync(path.join(APP_ROOT, file), 'utf8'), /shared\/isolation\.js/, `${file} 没有引用 isolation`);
       }
