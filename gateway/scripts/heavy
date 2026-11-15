@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# heavy <命令...>：重任务统一入口——排队（同时运行数见 /etc/cloudcli-cgroup.conf 的 HEAVY_SLOTS，默认 1），
+# 进 cloudcli/heavy（CPU 让路、内存单独封顶），内存吃紧时优先被杀。说明见 mydocs/09-资源限制方案.md。
+#   heavy make -j8       heavy cargo build --release       HEAVY_WAIT_MAX=600 heavy ./build.sh
+# 槽位锁挂在 fd 197 上并由整棵任务进程树继承：任务的所有后代都退出后才释放，杀掉顶层进程不会提前放出槽位。
+# 嵌套调用（脚本里再调 heavy、shims 下 make 递归）凭继承的锁识别，直接执行。
+set -euo pipefail
+[ $# -gt 0 ] || { echo "用法: heavy <命令> [参数...]" >&2; exit 2; }
+
+DIR="/dev/shm/cloudcli-heavy-$(id -u)"
+[ ! -e /etc/cloudcli-cgroup.off ] || exec "$@"   # 已 off：不排队
+if [ -n "${HEAVY_SLOT:-}" ] && [ "$(readlink /proc/self/fd/197 2>/dev/null)" = "$DIR/slot.$HEAVY_SLOT" ]; then exec "$@"; fi
+
+SLOTS="$(sed -n 's/^HEAVY_SLOTS=\([1-9][0-9]*\)$/\1/p' /etc/cloudcli-cgroup.conf 2>/dev/null | tail -n 1 || true)"
+SLOTS="${SLOTS:-1}"
+WAIT_MAX="${HEAVY_WAIT_MAX:-3600}"   # 排队最多等几秒，超时退出 75 且任务没有开始
+mkdir -p -m 700 "$DIR"; [ -O "$DIR" ] || { echo "[heavy] $DIR 不属于当前用户" >&2; exit 1; }
+echo $$ 2>/dev/null > /sys/fs/cgroup/cloudcli/heavy/cgroup.procs || true   # 排队期间就在 heavy 里，exec 后进程号不变
+
+start=$SECONDS
+while :; do
+  for ((i = 1; i <= SLOTS; i++)); do
+    exec 197> "$DIR/slot.$i"
+    if flock -n 197; then slot=$i; break 2; fi
+    exec 197>&-
+  done
+  [ -n "${queued:-}" ] || { echo "[heavy] 已有 $SLOTS 个重任务在运行，排队中（最多等 ${WAIT_MAX}s）: $*" >&2; queued=1; }
+  (( SECONDS - start < WAIT_MAX )) || { echo "[heavy] 排队超时 ${WAIT_MAX}s，任务未开始: $*" >&2; exit 75; }
+  sleep 2
+done
+[ -z "${queued:-}" ] || echo "[heavy] 轮到了，开始: $*" >&2
+echo 500 > /proc/self/oom_score_adj 2>/dev/null || true
+HEAVY_SLOT=$slot exec "$@"

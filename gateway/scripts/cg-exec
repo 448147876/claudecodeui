@@ -1,0 +1,7 @@
+#!/bin/sh
+# cg-exec <ctl|app|heavy> <命令...>：把自己移进 /sys/fs/cgroup/cloudcli/<组> 再原地 exec（进程号不变），之后派生的进程都继承这个 cgroup。
+# 进不去时照常执行（不影响服务可用），在 stderr 记下实际所在的组。见 mydocs/09-资源限制方案.md。
+case "$1" in ctl|app|heavy) ;; *) echo "用法: cg-exec <ctl|app|heavy> <命令...>" >&2; exit 2 ;; esac
+group=$1; shift
+echo $$ 2>/dev/null > "/sys/fs/cgroup/cloudcli/$group/cgroup.procs" || echo "[cg-exec] 未能进入 cloudcli/$group，仍在 $(cut -d: -f3 /proc/self/cgroup)" >&2
+exec "$@"

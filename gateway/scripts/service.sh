@@ -81,8 +81,19 @@ supervise() {
   say "保活停止"
 }
 
+# 资源限制（mydocs/09）：当前进程进 cloudcli/ctl，之后拉起的保活、网关都继承；网关再把账号子进程放进 cloudcli/app。
+# 从 heavy 任务里执行 restart 时，不把排队身份（锁 fd、标记、OOM 优先级）带给网关。没安装或已 off 时照常启动。
+cg_join() {
+  unset HEAVY_SLOT; exec 197>&-; { echo 0 > /proc/self/oom_score_adj; } 2>/dev/null || true
+  grep -qx '0::/cloudcli/ctl' /proc/self/cgroup && return 0
+  { echo $$ > /sys/fs/cgroup/cloudcli/ctl/cgroup.procs; } 2>/dev/null && return 0
+  [ -x /usr/local/sbin/cloudcli-cgroup ] && sudo -n /usr/local/sbin/cloudcli-cgroup $$ >> "$LOG" 2>&1 && return 0
+  echo "[service] $(date -Is) 未进入 cloudcli/ctl，仍在 $(cut -d: -f3 /proc/self/cgroup)" >> "$LOG"
+}
+
 start() {
   mkdir -p "$DATA/run"; chmod 700 "$DATA"
+  cg_join
   exec 9> "$DATA/run/start.lock"; flock 9   # 开机时多个 SSH 连接会同时触发 start，只允许一个拉起保活
   local p was_running=0
   if p="$(pid)"; then was_running=1; fi
@@ -162,7 +173,7 @@ case "${1:-help}" in
   update) update "${2:-}" ;;
   check) shift; check "$@" ;;
   supervise) supervise; exit 0 ;;   # 内部命令，由 start 在后台拉起；显式 exit，长驻期间源码被改也不会读到新内容
-  run) cd "$APP_ROOT"; exec "${BIN[@]}" start ;;   # 前台运行，调试用
+  run) cg_join; cd "$APP_ROOT"; exec "${BIN[@]}" start ;;   # 前台运行，调试用
   help|-h|--help)
     sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; echo; "${BIN[@]}" help ;;
   *) cd "$APP_ROOT"; exec "${BIN[@]}" "$@" ;;

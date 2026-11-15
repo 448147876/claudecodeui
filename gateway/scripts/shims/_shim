@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# 可选：在本目录建同名软链接指向本文件（ln -s _shim make），并把本目录放到 PATH 最前，make/cargo 等就自动经过 heavy 排队。
+# 按真实路径从 PATH 里剔除本目录（/.、软链接写法也认得），找到的命令若仍是本文件就报错，杜绝自我递归。
+self="$(readlink -f "$0")"; dir="$(dirname "$self")"; name="$(basename "$0")"
+IFS=: read -ra parts <<< "$PATH"; kept=
+for p in "${parts[@]}"; do
+  if [ -n "$p" ] && [ "$(readlink -f "$p" 2>/dev/null)" != "$dir" ]; then kept="${kept:+$kept:}$p"; fi
+done
+PATH="$kept"
+real="$(command -v "$name")" || { echo "shim: 找不到 $name" >&2; exit 127; }
+[ "$(readlink -f "$real")" != "$self" ] || { echo "shim: $name 指回自己" >&2; exit 127; }
+exec "$dir/../heavy" "$real" "$@"

@@ -17,7 +17,7 @@ const LOG_ROTATE_BYTES = 5 * 1024 * 1024;
 const TOKEN_REFRESH_MARGIN_MS = 24 * 60 * 60 * 1000;
 
 // Variables the gateway sets itself or that would break a child (mydocs/03 6.2).
-const STRIPPED_ENV = ['JWT_SECRET', 'API_KEY', 'VITE_IS_PLATFORM', 'PORT', 'SERVER_PORT', 'HOST', 'DATABASE_PATH', 'WORKSPACES_ROOT', 'CLOUDCLI_ISOLATION_ROOT'];
+const STRIPPED_ENV = ['JWT_SECRET', 'API_KEY', 'VITE_IS_PLATFORM', 'PORT', 'SERVER_PORT', 'HOST', 'DATABASE_PATH', 'WORKSPACES_ROOT', 'CLOUDCLI_ISOLATION_ROOT', 'HEAVY_SLOT'];
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -63,6 +63,14 @@ export function createProcessManager({ config, log }) {
   };
 
   function childCommand() {
+    const [command, args] = baseCommand();
+    // 资源限制（mydocs/09）：经 cg-exec 原地 exec 进 cloudcli/app，pid 和最终命令行不变；脚本不可执行时直接启动
+    const cgExec = path.join(config.appRoot, 'gateway', 'scripts', 'cg-exec');
+    try { fs.accessSync(cgExec, fs.constants.X_OK); } catch { return [command, args]; }
+    return [cgExec, ['app', command, ...args]];
+  }
+
+  function baseCommand() {
     if (config.childMode === 'dev') {
       return [path.join(config.appRoot, 'node_modules', '.bin', 'tsx'), ['--tsconfig', 'server/tsconfig.json', 'server/index.ts']];
     }
