@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { APP_ROOT } from '../../config.mjs';
-import { ADMIN_ONLY_PLUGINS, checkMemberRequest, isAdminOnlyPluginPath } from '../../proxy/member-policy.mjs';
+import { ADMIN_ONLY_PLUGINS, checkMemberRequest, isAdminOnlyPluginPath, memberResponseFilter } from '../../proxy/member-policy.mjs';
 
 const claudeJson = (ctx) => path.join(ctx.fixture.home, '.claude.json');
 const readText = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '');
@@ -163,7 +163,7 @@ export const policyScenarios = [
     }
   }],
 
-  ['POL-07', '仅管理员可见的插件：名单完整，依赖的上游界面结构仍然存在（变化时需同步修改 inject.js 第 5 段）', async () => {
+  ['POL-07', '仅管理员可见的插件：名单完整，依赖的上游界面结构仍然存在（变化时需同步修改 inject.js 第 4 段）', async () => {
     assert.deepEqual(ADMIN_ONLY_PLUGINS.map((plugin) => plugin.name).sort(), ['agent-monitor', 'session-manager', 'task-queue', 'token-cost-calculator']);
     for (const name of ['agent-monitor', 'session-manager', 'task-queue', 'token-cost-calculator']) {
       assert.ok(isAdminOnlyPluginPath(`/plugin-ws/${name}`), `/plugin-ws/${name}`);
@@ -171,6 +171,9 @@ export const policyScenarios = [
     }
     for (const url of ['/api/plugins', '/api/plugins/install', '/api/plugins/claude-usage/rpc/history', '/plugin-ws/claude-usage', '/api/plugins/agent-monitor-x/manifest']) {
       assert.equal(isAdminOnlyPluginPath(url), false, url);
+    }
+    for (const url of ['/api/plugins/claude-usage/rpc/history', '/API/plugins/claude-usage/rpc/history/?days=30']) {
+      assert.equal(memberResponseFilter({ method: 'GET', url }), null, 'Claude Usage history passes through without hiding projects');
     }
     const settingsTab = fs.readFileSync(path.join(APP_ROOT, 'src', 'modules', 'plugins', 'PluginSettingsTab.tsx'), 'utf8');
     const card = /function PluginRecommendationCard[\s\S]*?\n}\n/.exec(settingsTab)?.[0] ?? '';
@@ -182,7 +185,7 @@ export const policyScenarios = [
     assert.match(fs.readFileSync(path.join(APP_ROOT, 'src', 'modules', 'project-workspace', 'hooks', 'useProjectsState.ts'), 'utf8'), /localStorage\.getItem\('activeTab'\)/, 'persisted tab key');
   }],
 
-  ['POL-08', '普通账号不能更新提供方 CLI，依赖的上游界面结构仍然存在（变化时需同步修改 inject.js 第 6 段）', async () => {
+  ['POL-08', '普通账号不能更新提供方 CLI，依赖的上游界面结构仍然存在（变化时需同步修改 inject.js 第 5 段）', async () => {
     // An update that got through would replace the shared CLI, so this is
     // checked on the policy function itself, like the system update in POL-02.
     for (const url of ['/api/providers/claude/cli/update', '/api/providers/codex/cli/update', '/API/Providers/OpenCode/CLI/Update/', '//api//providers//claude//cli//update', '/api/providers/claude/cli/%75pdate', '/api/providers/claude/cli/update?x=1']) {
@@ -196,5 +199,17 @@ export const policyScenarios = [
     const row = fs.readFileSync(path.join(APP_ROOT, 'src', 'modules', 'settings', 'tabs', 'agents-settings', 'sections', 'content', 'ProviderCliVersion.tsx'), 'utf8');
     assert.match(row, /data-testid="provider-cli-version"/, 'CLI row root keeps its test id');
     assert.equal((row.match(/<Button\b/g) ?? []).length, 1, 'the updater is the row\'s only button');
+  }],
+  ['POL-09', '旧用量控制接口已移除，账号管理保留且没有用量设置', async (ctx) => {
+    for (const client of [ctx.a, ctx.admin]) {
+      for (const [method, url] of [['GET', '/__gw/api/usage-gate'], ['GET', '/__gw/api/usage-gate/settings'], ['PUT', '/__gw/api/usage-gate/settings']]) {
+        const response = await client.request(method, url);
+        assert.equal(response.status, 404, `${method} ${url}`);
+      }
+    }
+    const page = await ctx.admin.get('/__gw/admin');
+    assert.equal(page.status, 200);
+    assert.match(page.text, /id="create"/);
+    assert.doesNotMatch(page.text, /usageForm|usage-gate|用量控制/);
   }],
 ];

@@ -47,16 +47,13 @@ const ADMIN_ONLY_MESSAGE = '该插件仅管理员可用。';
 
 /**
  * JSON responses rewritten for members: [method, path pattern, transform].
- * The plugin list leaves out the admin-only plugins. The claude-usage plugin
- * aggregates every account's ~/.claude/projects; its per-project breakdown
- * names other accounts' projects, so only admin sees it.
+ * The plugin list leaves out the admin-only plugins.
  */
 const RESPONSE_FILTERS = [
   ['GET', /^\/api\/plugins$/, (data) => ({
     ...data,
     plugins: (data.plugins ?? []).filter((plugin) => !ADMIN_ONLY_NAMES.has(String(plugin.name).toLowerCase())),
   })],
-  ['GET', /^\/api\/plugins\/claude-usage\/rpc\/history$/, (data) => ({ ...data, byProject: [] })],
 ];
 
 /** Whether a member's request (HTTP or WebSocket upgrade) targets an admin-only plugin. */

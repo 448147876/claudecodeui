@@ -7,7 +7,7 @@ import { APP_ROOT } from '../../config.mjs';
 const INJECT = fs.readFileSync(path.join(APP_ROOT, 'gateway', 'public', 'static', 'inject.js'), 'utf8');
 
 /** Runs inject.js in jsdom (a dev dependency) with a pre-filled localStorage. */
-async function runInject(ctx, bootstrap, storage) {
+async function runInject(ctx, bootstrap, storage, prepare = () => {}) {
   let JSDOM;
   let VirtualConsole;
   try {
@@ -23,11 +23,39 @@ async function runInject(ctx, bootstrap, storage) {
   const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', { url: 'http://gateway.test/', runScripts: 'outside-only', virtualConsole });
   for (const [key, value] of Object.entries(storage)) dom.window.localStorage.setItem(key, value);
   dom.window.__GW__ = bootstrap;
+  prepare(dom.window);
   dom.window.eval(INJECT);
   return { window: dom.window, navigations };
 }
 
 export const injectScenarios = [
+  ['POL-09b', '普通账号不再轮询用量或拦截发送快捷键（jsdom）', async (ctx) => {
+    const requests = [];
+    const timers = [];
+    const { window } = await runInject(ctx, { account: 'projA', role: 'member', token: 't' }, { 'gw-account': 'projA' }, (win) => {
+      win.fetch = async (url) => { requests.push(url); return { ok: true, json: async () => ({ blocked: true }) }; };
+      win.setInterval = (fn, ms) => { timers.push(ms); return 1; };
+      win.document.body.innerHTML = '<form data-slot="prompt-input"><textarea></textarea><button type="submit">Send</button></form>';
+    });
+    try {
+      await Promise.resolve();
+      await Promise.resolve();
+      window.document.dispatchEvent(new window.Event('visibilitychange'));
+      const textarea = window.document.querySelector('textarea');
+      for (const modifiers of [{}, { ctrlKey: true }, { metaKey: true }, { altKey: true }, { shiftKey: true }]) {
+        const event = new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...modifiers });
+        textarea.dispatchEvent(event);
+        assert.equal(event.defaultPrevented, false, JSON.stringify(modifiers));
+      }
+      assert.deepEqual(requests, [], 'no quota polling, including on visibility change');
+      assert.deepEqual(timers, [], 'no quota polling timer');
+      assert.equal(window.document.documentElement.classList.contains('gw-usage-blocked'), false);
+      assert.doesNotMatch([...window.document.querySelectorAll('style')].map((style) => style.textContent).join('\n'), /gw-usage|prompt-input/);
+    } finally {
+      window.close();
+    }
+  }],
+
   ['AUTH-06', '切换账号时清空本地数据并写入新 token（jsdom）', async (ctx) => {
     const { window, navigations } = await runInject(ctx, { account: 'projB', role: 'member', token: 'token-B' }, { 'gw-account': 'projA', 'auth-token': 'token-A', 'draft-A': 'draft text' });
     assert.equal(window.localStorage.getItem('draft-A'), null, 'drafts of the previous account are gone');
